@@ -1,0 +1,192 @@
+namespace: postgresql
+
+stack:
+  defines: runnable
+  inherits: postgresql/base
+  metadata:
+    name: PostgreSQL Standalone Stack
+    description: |
+      Production-oriented standalone PostgreSQL deployment with persistent
+      storage, private-only service exposure, and a secret-backed database
+      password. Inheriting production deployments should provide the plain
+      secret name postgres-password.
+    tags: postgresql, database, relational, sql, standalone, production
+    website: https://www.postgresql.org/
+    source: https://github.com/postgres/postgres
+    publisher: monk.io
+    icon: https://www.postgresql.org/media/img/about/press/elephant.png
+    private: false
+  variables:
+    postgres-database:
+      type: string
+      env: POSTGRES_DB
+      value: app
+      description: Initial production database name created by the official PostgreSQL image.
+    postgres-user:
+      type: string
+      env: POSTGRES_USER
+      value: app
+      description: Initial production database user created by the official PostgreSQL image.
+    postgres-password:
+      type: string
+      env: POSTGRES_PASSWORD
+      value: <- secret("postgres-password") default(random-uuid)
+      description: Sensitive PostgreSQL password. Uses secret("postgres-password") when set and otherwise generates an ephemeral non-default password for self-contained verification.
+    storage-volume-name:
+      type: string
+      value: postgresql-stack
+      description: Name of the Monk volume subdirectory used for standalone production data.
+  services:
+    postgres:
+      container: postgres
+      port: <- $postgres-port
+      protocol: tcp
+      description: Private PostgreSQL TCP endpoint for trusted Monk workloads; it is not published and has no local ingress route.
+
+stack-local-db:
+  defines: runnable
+  inherits: postgresql/base
+  metadata:
+    name: PostgreSQL Standalone Local Database
+    description: |
+      Local verification flavor of the standalone PostgreSQL database. It keeps
+      PostgreSQL private on the Monk network and uses a connected HTTP health
+      workload for external local proof.
+    tags: postgresql, database, standalone, local
+    website: https://www.postgresql.org/
+    source: https://github.com/postgres/postgres
+    publisher: monk.io
+    icon: https://www.postgresql.org/media/img/about/press/elephant.png
+    private: false
+  variables:
+    postgres-database:
+      type: string
+      env: POSTGRES_DB
+      value: local
+      description: Initial database name for the local standalone flavor.
+    postgres-user:
+      type: string
+      env: POSTGRES_USER
+      value: local
+      description: Initial database user for the local standalone flavor.
+    postgres-password:
+      type: string
+      env: POSTGRES_PASSWORD
+      value: <- random-uuid
+      description: Sensitive generated PostgreSQL password for the local standalone flavor.
+    storage-volume-name:
+      type: string
+      value: postgresql-stack-local
+      description: Name of the Monk volume subdirectory used for local standalone data.
+  services:
+    postgres:
+      container: postgres
+      port: <- $postgres-port
+      protocol: tcp
+      description: Private PostgreSQL TCP endpoint used by the connected local health workload.
+
+stack-local-health:
+  defines: runnable
+  metadata:
+    name: PostgreSQL Standalone Local Health
+    description: |
+      Local HTTP health workload for the standalone PostgreSQL flavor. It reads
+      PostgreSQL host and port from Monk connections and returns HTTP 200 from
+      /health only after pg_isready reports the database is accepting
+      connections.
+    tags: postgresql, database, healthcheck, standalone, local
+    website: https://www.postgresql.org/
+    source: https://github.com/postgres/postgres
+    publisher: monk.io
+    icon: https://www.postgresql.org/media/img/about/press/elephant.png
+    private: false
+  variables:
+    postgres-host:
+      type: string
+      env: POSTGRES_HOST
+      value: <- connection-hostname("postgres")
+      description: PostgreSQL hostname read from the Monk connection.
+    postgres-port:
+      type: int
+      env: POSTGRES_PORT
+      value: <- connection-port("postgres")
+      description: PostgreSQL port read from the Monk connection.
+    postgres-database:
+      type: string
+      env: POSTGRES_DB
+      value: local
+      description: Database name passed to pg_isready.
+    postgres-user:
+      type: string
+      env: POSTGRES_USER
+      value: local
+      description: Database user name passed to pg_isready.
+    health-port:
+      type: int
+      env: HEALTH_PORT
+      value: 8080
+      description: HTTP health service port inside the health container.
+    health-host-port:
+      type: int
+      value: 8100
+      description: Non-privileged host port published for standalone local HTTP verification.
+  containers:
+    health:
+      image: postgres
+      image-tag: 18-alpine
+      restart: unless-stopped
+      bash: |
+        /bin/sh -ec '
+        while true; do
+          if pg_isready -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/tmp/pg-ready.log 2>&1; then
+            code="200 OK"
+            body="{\"status\":\"ok\"}\n"
+          else
+            code="503 Service Unavailable"
+            body="{\"status\":\"error\"}\n"
+          fi
+          length="$(printf "%b" "$body" | wc -c | tr -d " ")"
+          {
+            printf "HTTP/1.1 %s\r\n" "$code"
+            printf "Content-Type: application/json\r\n"
+            printf "Content-Length: %s\r\n" "$length"
+            printf "Connection: close\r\n\r\n"
+            printf "%b" "$body"
+          } | nc -l -p "$HEALTH_PORT" -q 1
+        done
+        '
+  services:
+    health:
+      container: health
+      port: <- $health-port
+      protocol: tcp
+      publish: true
+      host-port: <- $health-host-port
+      description: Published local HTTP endpoint for standalone local verification.
+  connections:
+    postgres:
+      runnable: postgresql/stack-local-db
+      service: postgres
+  depends:
+    wait-for:
+      runnables:
+        - postgresql/stack-local-db
+      timeout: 120
+
+stack-local:
+  defines: process-group
+  metadata:
+    name: PostgreSQL Standalone Local Stack
+    description: |
+      Local verification flavor of the standalone PostgreSQL stack. PostgreSQL
+      remains private to Monk workloads while a connected health endpoint is
+      published on a non-privileged host port for external smoke testing.
+    tags: postgresql, database, standalone, local
+    website: https://www.postgresql.org/
+    source: https://github.com/postgres/postgres
+    publisher: monk.io
+    icon: https://www.postgresql.org/media/img/about/press/elephant.png
+    private: false
+  runnable-list:
+    - postgresql/stack-local-db
+    - postgresql/stack-local-health

@@ -1,0 +1,5 @@
+LOAD postgresql.yaml
+LOAD postgresql-example.yaml
+LOAD postgresql-stack.yaml
+
+ENTRY postgresql/stack-local
