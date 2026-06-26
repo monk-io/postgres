@@ -1,0 +1,67 @@
+namespace: postgresql
+
+base:
+  defines: runnable
+  metadata:
+    name: PostgreSQL
+    description: |
+      Reusable PostgreSQL component for Monk application stacks. PostgreSQL is the
+      backing relational database service itself and does not require another
+      database package. Inheriting templates should keep the service private on
+      the Monk network and set a sensitive password with secret("postgres-password")
+      or a generated value.
+    tags: postgresql, database, relational, sql, component, persistence
+    website: https://www.postgresql.org/
+    source: https://github.com/postgres/postgres
+    publisher: monk.io
+    icon: https://www.postgresql.org/media/img/about/press/elephant.png
+    private: false
+  variables:
+    postgres-image-tag:
+      type: string
+      value: 18-alpine
+      description: Public Docker Hub PostgreSQL image tag to run.
+    postgres-port:
+      type: int
+      env: POSTGRES_PORT
+      value: 5432
+      description: PostgreSQL TCP port inside the container and Monk network.
+    postgres-database:
+      type: string
+      env: POSTGRES_DB
+      value: app
+      description: Initial database name created by the official PostgreSQL image.
+    postgres-user:
+      type: string
+      env: POSTGRES_USER
+      value: app
+      description: Initial database user created by the official PostgreSQL image.
+    postgres-password:
+      type: string
+      env: POSTGRES_PASSWORD
+      value: ""
+      description: Sensitive PostgreSQL password. Empty is only a base placeholder; inheriting templates must set secret("postgres-password") or a generated value.
+    storage-volume-name:
+      type: string
+      value: postgresql
+      description: Name of the Monk volume subdirectory used for persistent PostgreSQL data.
+  containers:
+    postgres:
+      image: postgres
+      image-tag: <- $postgres-image-tag
+      paths:
+        - <- `${volume-path}/${storage-volume-name}:/var/lib/postgresql`
+      restart: unless-stopped
+  services:
+    postgres:
+      container: postgres
+      port: <- $postgres-port
+      protocol: tcp
+      description: Private PostgreSQL TCP endpoint for Monk connections.
+  checks:
+    readiness:
+      code: >-
+        exec("postgres", "pg_isready") contains?("accepting connections")
+      period: 5
+      initialDelay: 10
+      attempts: 24

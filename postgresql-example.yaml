@@ -1,0 +1,148 @@
+namespace: postgresql
+
+example-db:
+  defines: runnable
+  inherits: postgresql/base
+  metadata:
+    name: PostgreSQL Component Example Database
+    description: |
+      Concrete PostgreSQL database used by the component example. It inherits the
+      reusable base component, uses generated credentials, and keeps PostgreSQL
+      private on the Monk network.
+    tags: postgresql, database, component, example, local
+    website: https://www.postgresql.org/
+    source: https://github.com/postgres/postgres
+    publisher: monk.io
+    icon: https://www.postgresql.org/media/img/about/press/elephant.png
+    private: false
+  variables:
+    postgres-database:
+      type: string
+      env: POSTGRES_DB
+      value: example
+      description: Initial database name for the component example.
+    postgres-user:
+      type: string
+      env: POSTGRES_USER
+      value: example
+      description: Initial database user for the component example.
+    postgres-password:
+      type: string
+      env: POSTGRES_PASSWORD
+      value: <- random-uuid
+      description: Sensitive generated PostgreSQL password for the component example.
+    storage-volume-name:
+      type: string
+      value: postgresql-example
+      description: Name of the Monk volume subdirectory used for component example data.
+  services:
+    postgres:
+      container: postgres
+      port: <- $postgres-port
+      protocol: tcp
+      description: Private PostgreSQL TCP endpoint used by the connected example health workload.
+
+example-health:
+  defines: runnable
+  metadata:
+    name: PostgreSQL Component Example Health
+    description: |
+      Local HTTP health workload for the PostgreSQL component example. It reads
+      the PostgreSQL host and port from Monk connections and returns HTTP 200
+      from /health only after pg_isready reports the database is accepting
+      connections.
+    tags: postgresql, database, healthcheck, example, local
+    website: https://www.postgresql.org/
+    source: https://github.com/postgres/postgres
+    publisher: monk.io
+    icon: https://www.postgresql.org/media/img/about/press/elephant.png
+    private: false
+  variables:
+    postgres-host:
+      type: string
+      env: POSTGRES_HOST
+      value: <- connection-hostname("postgres")
+      description: PostgreSQL hostname read from the Monk connection.
+    postgres-port:
+      type: int
+      env: POSTGRES_PORT
+      value: <- connection-port("postgres")
+      description: PostgreSQL port read from the Monk connection.
+    postgres-database:
+      type: string
+      env: POSTGRES_DB
+      value: example
+      description: Database name passed to pg_isready.
+    postgres-user:
+      type: string
+      env: POSTGRES_USER
+      value: example
+      description: Database user name passed to pg_isready.
+    health-port:
+      type: int
+      env: HEALTH_PORT
+      value: 8080
+      description: HTTP health service port inside the health container.
+    health-host-port:
+      type: int
+      value: 8099
+      description: Non-privileged host port published for component example HTTP verification.
+  containers:
+    health:
+      image: postgres
+      image-tag: 18-alpine
+      restart: unless-stopped
+      bash: |
+        /bin/sh -ec '
+        while true; do
+          if pg_isready -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER" -d "$POSTGRES_DB" >/tmp/pg-ready.log 2>&1; then
+            code="200 OK"
+            body="{\"status\":\"ok\"}\n"
+          else
+            code="503 Service Unavailable"
+            body="{\"status\":\"error\"}\n"
+          fi
+          length="$(printf "%b" "$body" | wc -c | tr -d " ")"
+          {
+            printf "HTTP/1.1 %s\r\n" "$code"
+            printf "Content-Type: application/json\r\n"
+            printf "Content-Length: %s\r\n" "$length"
+            printf "Connection: close\r\n\r\n"
+            printf "%b" "$body"
+          } | nc -l -p "$HEALTH_PORT" -q 1
+        done
+        '
+  services:
+    health:
+      container: health
+      port: <- $health-port
+      protocol: tcp
+      publish: true
+      host-port: <- $health-host-port
+      description: Published local HTTP endpoint for component example verification.
+  connections:
+    postgres:
+      runnable: postgresql/example-db
+      service: postgres
+  depends:
+    wait-for:
+      runnables:
+        - postgresql/example-db
+      timeout: 120
+
+example:
+  defines: process-group
+  metadata:
+    name: PostgreSQL Component Example
+    description: |
+      Component example that composes the reusable PostgreSQL base with a
+      connected HTTP health workload for local verification.
+    tags: postgresql, database, component, example, local
+    website: https://www.postgresql.org/
+    source: https://github.com/postgres/postgres
+    publisher: monk.io
+    icon: https://www.postgresql.org/media/img/about/press/elephant.png
+    private: false
+  runnable-list:
+    - postgresql/example-db
+    - postgresql/example-health
