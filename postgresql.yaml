@@ -50,7 +50,7 @@ base:
       image: postgres
       image-tag: <- $postgres-image-tag
       paths:
-        - <- `${volume-path}/${storage-volume-name}:/var/lib/postgresql/data`
+        - <- `${volume-path}/${storage-volume-name}:/var/lib/postgresql`
       restart: unless-stopped
   services:
     postgres:
