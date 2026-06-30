@@ -31,10 +31,6 @@ example-db:
       env: POSTGRES_PASSWORD
       value: <- random-uuid
       description: Sensitive generated PostgreSQL password for the component example.
-    storage-volume-name:
-      type: string
-      value: postgresql-example
-      description: Name of the Monk volume subdirectory used for component example data.
   services:
     postgres:
       container: postgres

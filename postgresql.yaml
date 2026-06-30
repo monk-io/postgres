@@ -41,17 +41,17 @@ base:
       env: POSTGRES_PASSWORD
       value: ""
       description: Sensitive PostgreSQL password. Empty is only a base placeholder; inheriting templates must set secret("postgres-password") or a generated value.
-    storage-volume-name:
-      type: string
-      value: postgresql
-      description: Name of the Monk volume subdirectory used for persistent PostgreSQL data.
   containers:
     postgres:
       image: postgres
       image-tag: <- $postgres-image-tag
-      paths:
-        - <- `${volume-path}/${storage-volume-name}:/var/lib/postgresql`
+      mounted-volumes:
+        pgdata:
+          path: /var/lib/postgresql
       restart: unless-stopped
+  volumes:
+    pgdata:
+      kind: local
   services:
     postgres:
       container: postgres

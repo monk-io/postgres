@@ -32,10 +32,6 @@ stack:
       env: POSTGRES_PASSWORD
       value: <- secret("postgres-password") default(random-uuid)
       description: Sensitive PostgreSQL password. Uses secret("postgres-password") when set and otherwise generates an ephemeral non-default password for self-contained verification.
-    storage-volume-name:
-      type: string
-      value: postgresql-stack
-      description: Name of the Monk volume subdirectory used for standalone production data.
   services:
     postgres:
       container: postgres
@@ -74,10 +70,6 @@ stack-local-db:
       env: POSTGRES_PASSWORD
       value: <- random-uuid
       description: Sensitive generated PostgreSQL password for the local standalone flavor.
-    storage-volume-name:
-      type: string
-      value: postgresql-stack-local
-      description: Name of the Monk volume subdirectory used for local standalone data.
   services:
     postgres:
       container: postgres
